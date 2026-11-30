@@ -43,8 +43,8 @@ namespace runtime {
  *
  * calloc() commits the range but the OS only backs pages that are actually
  * touched, so a generous reservation costs nothing until the game uses it. */
-constexpr std::uint32_t kThreadStackBase = 0x15000000;
-constexpr std::uint32_t kThreadStackSize = 0x00100000; /* 1MB each, 8 slots -> 0x15800000 */
+constexpr std::uint32_t kThreadStackBase = 0x14000000;
+constexpr std::uint32_t kThreadStackSize = 0x00100000; /* 1MB each, 16 slots -> 0x15000000 */
 
 /* The main stack grows down from here into the 8MB gap above the thread
  * stacks; kAddressSpaceSize must exceed it. */

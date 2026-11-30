@@ -48,8 +48,8 @@ const char *const kGameAppInitArgsLegacy[] = {
     "com/popcap/SexyAppFramework/AndroidNotification",
 };
 
-/* Native_GameAppInitialize's declared objects for PvZ2 9.6.1, read off the JNI
- * signature in its JNINativeMethod entry:
+/* Native_GameAppInitialize's declared objects for the 9.6.1-era builds (9.6.1
+ * and 9.8.1), read off the JNI signature in their JNINativeMethod entries:
  *   (Lcom/popcap/SexyAppFramework/AndroidSurfaceView;
  *    Lcom/popcap/SexyAppFramework/AndroidHttpProxy;
  *    Lcom/popcap/SexyAppFramework/cloud/Cloud;
@@ -58,7 +58,7 @@ const char *const kGameAppInitArgsLegacy[] = {
  *    Lcom/popcap/SexyAppFramework/GooglePlay/GooglePlayLeaderboard;
  *    Lcom/popcap/SexyAppFramework/AndroidNotification;)Z
  * Seven, not the eight of 1.6/4.5.2 -- AndroidFacebookDriver is gone. */
-const char *const kGameAppInitArgs961[] = {
+const char *const kGameAppInitArgsModern[] = {
     "com/popcap/SexyAppFramework/AndroidSurfaceView",
     "com/popcap/SexyAppFramework/AndroidHttpProxy",
     "com/popcap/SexyAppFramework/cloud/Cloud",
@@ -195,6 +195,12 @@ const GameSymbols kVersions[] = {
      * 1.4.2 is arm64-only, which this emulator cannot run. Both APKs are
      * versionCode 675, so main.675.com.ea.game.pvz2_rfl.obb pairs with either.
      *
+     * Grind Thousand 2.2 ("GT", com.ea.game.pvz2_gt, main.675...gt.obb) ships
+     * the SAME native binary: every offset below, both fingerprints and the
+     * app-driver global are identical, and it boots on this entry unchanged.
+     * Only the Java side and the .obb assets differ, so it needs no entry of
+     * its own.
+     *
      * First build with real DT_NEEDED dependencies: libc++_shared.so and
      * libNimble.so supply 119 of its 514 imports, so the loader maps them beside
      * libPVZ2.so rather than shimming them (see pvz2_elf_load).
@@ -277,8 +283,84 @@ const GameSymbols kVersions[] = {
         /* input: not mapped for this build. */
         .fingerprint_draw_frame    = 0xE79F0000E59F0004ull, /* LDR R0,[PC,#4]; LDR R0,[PC,R0]     */
         .fingerprint_game_app_init = 0xE28DB01CE92D4FF0ull, /* PUSH {R4-R11,LR}; ADD R11,SP,#0x1C */
-        .game_app_init_args      = kGameAppInitArgs961,
-        .game_app_init_arg_count = kCount(kGameAppInitArgs961),
+        .game_app_init_args      = kGameAppInitArgsModern,
+        .game_app_init_arg_count = kCount(kGameAppInitArgsModern),
+    },
+
+    /* --- 9.8.1 (ECLISE 汉化 60FPS, versionCode 702, armeabi-v7a) -----------
+     *
+     * ECLISE's 9.8.1-based build, packaged as com.ea.game.pvz2_app with
+     * main.702.com.ea.game.pvz2_app.obb (30 MB libPVZ2.so). Same ARM32 shape
+     * and the same 9.6.1-era native set -- lifecycle observer, the three
+     * Notify* state natives, a separate PumpMessageQueue -- so runtime/ and
+     * engine/ needed no change either; only the addresses differ.
+     *
+     * Located exactly the way 9.6.1's were. JNI_OnLoad (0x12dd6e0) registers
+     * only four arrays (2 + 1 + 1 entries); the lifecycle, surface and HTTP
+     * arrays sit further along .data.rel.ro (0x1dd6008, 0x1dd60f0,
+     * 0x1dd6120) and were decoded whole as {name, signature, function}.
+     * PumpMessageQueue is the fourth entry of the surface array and -- as in
+     * 9.6.1 -- its Java name carries no "Native_" prefix.
+     *
+     * The natives are one-instruction thunks into the real implementations
+     * (onDrawFrame 0x12e3dc0 -> 0x12ec3d0, PumpMessageQueue 0x12e3c18 ->
+     * 0x12ec3b4); those bodies read the same driver gate byte at +316, and
+     * the three Notify* setters write +324/+325/+326, which is where the
+     * probe offsets below come from.
+     *
+     * The signature read off its JNINativeMethod entry is the seven-object
+     * one, so it shares kGameAppInitArgsModern with 9.6.1. */
+    {
+        .version = "9.8.1",
+        .native = {
+            .game_app_initialize                = 0x12dda44,
+            .application_will_finish_launching  = 0x12de980,
+            .application_did_finish_launching   = 0x12dea64, /* a bare BX LR */
+            .application_will_become_foreground = 0x12dea70,
+            .application_did_become_active      = 0x12dea74,
+            .on_surface_created                 = 0x12e3c28,
+            .on_surface_changed                 = 0x12e3cc4,
+            .on_draw_frame                      = 0x12e3dc0,
+            .pump_message_queue                 = 0x12e3c18,
+            .create_lifecycle_observer          = 0x12de180,
+            .notify_surface_change              = 0x12dec00, /* -> driver+326 */
+            .notify_app_running                 = 0x12debec, /* -> driver+325 */
+            .notify_focus_change                = 0x12debd8, /* -> driver+324 */
+        },
+        .surface_changed_pad = 1, /* body does MOV R5,R2 / MOV R4,R3 -- plain
+                                   * static native, as in 9.6.1 */
+        .global = {
+            /* The GOT slot onDrawFrame and the three Notify* thunks reach the
+             * AndroidAppDriver through (LDR r0,[pc,#4]; LDR r0,[pc,r0]). */
+            .app_driver = 0x1e680dc,
+        },
+        .jni_native = {
+            /* HttpTransactionError, 4th of the five-entry HTTP array at
+             * 0x1dd77a8 (HttpReceivedResponse, HttpReceivedData,
+             * HttpTransactionComplete, HttpTransactionError,
+             * HttpTransactionCleanup) -- the names carry no "Native_" prefix,
+             * as with PumpMessageQueue. Without it every Start() the engine
+             * issues never completes and the loading screen that waits on it
+             * hangs. */
+            .http_transaction_error = 0x1305b58,
+        },
+        .probe = {
+            /* onDrawFrame's real body (0x12ec3d0) opens with
+             * LDRB r0,[r4,#0x13c]; the setters are STRB r1,[r0,#0x144],
+             * [#0x145] and [#0x146]. Same field layout as 9.6.1. */
+            .gate_skip_frame = 316,
+            .gate_focus      = 324,
+            .gate_running    = 325,
+            .gate_surface    = 326,
+        },
+        /* patch: not mapped -- the purchase-broker rewrites are 4.5.2
+         * addresses and mean nothing here; the store behaves as the engine's
+         * own offline path dictates.
+         * input: not mapped for this build. */
+        .fingerprint_draw_frame    = 0xE79F0000E59F0004ull, /* LDR R0,[PC,#4]; LDR R0,[PC,R0]     */
+        .fingerprint_game_app_init = 0xE28DB01CE92D4FF0ull, /* PUSH {R4-R11,LR}; ADD R11,SP,#0x1C */
+        .game_app_init_args      = kGameAppInitArgsModern,
+        .game_app_init_arg_count = kCount(kGameAppInitArgsModern),
     },
 };
 

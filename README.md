@@ -78,6 +78,18 @@ The version is detected by a **byte fingerprint** at two known native functions;
 | --- | --- | --- |
 | **1.6.10** (2013) | `main.7.com.ea.game.pvz2_na.obb` | 🟢 Boots to the menu |
 | **4.5.2** (2016) | `main.147.com.ea.game.pvz2_row.obb` | 🟢 Boots to the menu |
+| **9.6.1** | `main.675.com.ea.game.pvz2_rfl.obb` (Reflourished 1.3.1) or `main.675.com.ea.game.pvz2_gt.obb` (Grind Thousand 2.2 — same native binary) | 🟢 Boots to the menu |
+| **9.8.1** (ECLISE 汉化 60FPS, versionCode 702) | `main.702.com.ea.game.pvz2_app.obb` | 🟢 Boots to the menu |
+
+Builds from 9.6.1 onwards are linked against `libc++_shared.so` and `libNimble.so`
+as real `DT_NEEDED` dependencies. Copy both out of the APK's `lib/armeabi-v7a/`
+into the same `lib/` folder as `libPVZ2.so`; without them the loader refuses the
+image because its C++ data imports (RTTI, `std::cout`, …) cannot be resolved.
+
+Reflourished **1.4.2 and later are `arm64-v8a`-only** (the 32-bit build stopped at
+1.3.1), so this port -- which emulates ARM32 only -- cannot run them. Supporting
+them would need an AArch64 guest: a 64-bit ELF loader, a 64-bit guest address
+space / JNI handles / heap, and the dynarmic A64 frontend.
 
 Adding a new version = one entry in `kVersions` in [symbols.cpp](pvz2native/src/game/symbols.cpp). Nothing in `runtime/` or `engine/` changes between versions.
 

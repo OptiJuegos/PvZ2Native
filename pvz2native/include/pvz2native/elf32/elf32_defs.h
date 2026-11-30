@@ -77,6 +77,7 @@ typedef struct {
 #define EI_DATA    5
 
 #define ELFCLASS32 1
+#define ELFCLASS64 2
 #define ELFDATA2LSB 1
 
 /* e_type */
@@ -84,7 +85,9 @@ typedef struct {
 #define ET_DYN  3
 
 /* e_machine */
-#define EM_ARM 40
+#define EM_ARM     40
+#define EM_X86_64  62
+#define EM_AARCH64 183
 
 /* p_type */
 #define PT_LOAD    1

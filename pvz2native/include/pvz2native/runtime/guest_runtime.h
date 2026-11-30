@@ -25,9 +25,20 @@ namespace pvz2native {
 
 /* processor_id 0 is used by every synchronous run_export()/run_at_offset()
  * call (they never run concurrently with each other); spawned guest threads
- * get ids 2..kThreadStackMax+1 (see GuestRuntime::next_thread_id), so the
- * monitor needs a slot for each of those too. */
-constexpr uint32_t kThreadStackMax = 8;
+ * get processor ids 2..kThreadStackMax+1, one per STACK SLOT, so the monitor
+ * needs a slot for each of those too.
+ *
+ * The processor id is derived from the slot rather than from the guest-visible
+ * thread id because the latter is monotonic: a long session that creates and
+ * joins threads would walk it past the monitor's size, and a processor id the
+ * monitor does not have is memory corruption, not a diagnostic. Slots are
+ * recycled when a thread returns (see spawn_guest_thread_impl).
+ *
+ * 16 slots, not the original 8: PvZ2 9.8.1 (ECLISE) starts eight long-lived
+ * workers during boot -- audio, RSB/asset loaders, analytics, HTTP -- and a
+ * ninth creation fails with EAGAIN inside libc++, which the guest reports as
+ * an uncaught std::system_error and aborts the calling thread. */
+constexpr uint32_t kThreadStackMax = 16;
 constexpr size_t kMonitorProcessorCount = kThreadStackMax + 2;
 
 /* Bump allocator for opaque JNI "handles" (jclass/jmethodID/jfieldID/...):
@@ -88,7 +99,10 @@ struct GuestRuntime {
     std::unordered_map<uint32_t, std::thread> threads;
     std::unordered_map<uint32_t, uint32_t> thread_retvals;
     uint32_t next_thread_id = 2; /* 1 is reserved for the initial/"main" thread */
-    uint32_t next_stack_slot = 0;
+    /* One bit per guest stack region. Released when the thread returns, so a
+     * session that joins and respawns workers does not run out after
+     * kThreadStackMax creations -- only kThreadStackMax at a time. */
+    bool stack_slot_used[kThreadStackMax] = {};
 
     /* Session-wide cooperative stop requested by the host during shutdown.
      * Guest workers may legitimately live for the entire process and block in

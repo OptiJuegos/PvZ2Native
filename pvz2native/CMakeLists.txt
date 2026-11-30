@@ -16,6 +16,12 @@ if (APPLE)
         PROPERTIES
             COMPILE_OPTIONS "-x;objective-c;-fobjc-arc"
     )
+else()
+    # The launcher is Cocoa-only, but the recursive GLOB above picks it up on
+    # every host. Keep it out of the Windows/Linux build instead of compiling
+    # it and failing on <Cocoa/Cocoa.h>.
+    list(REMOVE_ITEM SOURCE_FILES
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/platform/macos/launcher_objc.c")
 endif()
 
 # stb_vorbis is gone with src/audio/sound_repository.c, its only consumer. That

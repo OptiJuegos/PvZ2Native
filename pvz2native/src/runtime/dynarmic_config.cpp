@@ -806,19 +806,27 @@ std::uint32_t Pvz2Env::spawn_guest_thread_impl(GuestRuntime *rt, std::uint32_t s
                                                std::uint32_t arg) {
     std::uint32_t stack_top;
     std::uint32_t id;
+    std::uint32_t slot = kThreadStackMax;
     {
         std::lock_guard<std::mutex> lock(rt->threads_lock);
-        if (rt->next_stack_slot >= kThreadStackMax) {
+        for (std::uint32_t i = 0; i < kThreadStackMax; ++i) {
+            if (!rt->stack_slot_used[i]) {
+                slot = i;
+                break;
+            }
+        }
+        if (slot == kThreadStackMax) {
             std::lock_guard<std::mutex> lg(rt->log_lock);
-            std::printf("pvz2: out of guest thread stack slots (max %u)\n", kThreadStackMax);
+            std::printf("pvz2: out of guest thread stack slots (max %u in flight)\n",
+                        kThreadStackMax);
             return 0;
         }
-        stack_top = kThreadStackBase + (rt->next_stack_slot + 1) * kThreadStackSize;
-        rt->next_stack_slot++;
+        rt->stack_slot_used[slot] = true;
+        stack_top = kThreadStackBase + (slot + 1) * kThreadStackSize;
         id = rt->next_thread_id++;
     }
 
-    std::thread th([rt, start_routine, arg, stack_top, id]() {
+    std::thread th([rt, start_routine, arg, stack_top, id, slot]() {
         guest_tls::self_id = id;
         /* One Jit for the whole life of the thread -- it only ever runs this one
          * entry point, but hook_call_guest may reuse the context too.
@@ -828,7 +836,7 @@ std::uint32_t Pvz2Env::spawn_guest_thread_impl(GuestRuntime *rt, std::uint32_t s
          * pumps the window or samples the PC, so the accounting bought nothing
          * while charging two extra host calls per import -- on precisely the
          * threads that run for the whole session. */
-        GuestThreadCtx ctx(rt->img, rt, id, false);
+        GuestThreadCtx ctx(rt->img, rt, 2 + slot, false);
         Pvz2Env &env = ctx.env;
         Dynarmic::A32::Jit &jit = ctx.jit;
         auto &regs = jit.Regs();
@@ -860,6 +868,11 @@ std::uint32_t Pvz2Env::spawn_guest_thread_impl(GuestRuntime *rt, std::uint32_t s
 
         std::lock_guard<std::mutex> lock(rt->threads_lock);
         rt->thread_retvals[id] = retval;
+        /* The guest code on this stack has returned, so the region is free for
+         * the next thread. The guest-visible id stays retired (a join after the
+         * fact still finds thread_retvals), which is why the processor id is
+         * slot-derived rather than id-derived. */
+        rt->stack_slot_used[slot] = false;
     });
 
     std::lock_guard<std::mutex> lock(rt->threads_lock);

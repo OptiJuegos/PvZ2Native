@@ -221,8 +221,21 @@ static int validate_header(const Elf32_Ehdr *eh, long file_size, const char *pat
         return -1;
     }
     if (eh->e_ident[EI_CLASS] != ELFCLASS32 || eh->e_machine != EM_ARM) {
-        fprintf(stderr, "elf32_loader: '%s' is not a 32-bit ARM ELF (class=%d machine=%d)\n",
-                path, eh->e_ident[EI_CLASS], eh->e_machine);
+        /* Name the architecture when it is one people actually bring here.
+         * "not a 32-bit ARM ELF (class=2 machine=183)" is true and tells a
+         * user nothing; the answer they need is "you have the arm64 build".
+         * Reflourished 1.4.2+ is arm64-v8a-only, and every second report about
+         * it starts with a loader rejection. */
+        if (eh->e_ident[EI_CLASS] == ELFCLASS64 &&
+            (eh->e_machine == EM_AARCH64 || eh->e_machine == EM_X86_64)) {
+            fprintf(stderr,
+                    "elf32_loader: '%s' is a 64-bit %s build; this port emulates 32-bit ARM "
+                    "(armeabi-v7a) only -- supply the armeabi-v7a libPVZ2.so\n",
+                    path, eh->e_machine == EM_AARCH64 ? "AArch64 (arm64-v8a)" : "x86_64");
+        } else {
+            fprintf(stderr, "elf32_loader: '%s' is not a 32-bit ARM ELF (class=%d machine=%d)\n",
+                    path, eh->e_ident[EI_CLASS], eh->e_machine);
+        }
         return -1;
     }
     if (eh->e_type != ET_DYN && eh->e_type != ET_EXEC) {
